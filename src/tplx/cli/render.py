@@ -1,4 +1,4 @@
-"""`tplx render`: render a template, or with `--tree` a directory of them."""
+"""`tplx render`: render a template, or a directory of them."""
 
 from __future__ import annotations
 
@@ -9,7 +9,9 @@ import typing as _ty
 
 from duho import UsageError
 
+from .._loader import Lookup
 from .._tree import write_tree
+from ..exceptions import TemplateNotFound
 from ._common import Command, merge, parse_assignments
 
 __all__ = ["Render"]
@@ -23,7 +25,7 @@ class Render(Command):
         ("tplx render templates/boot.cfg.j2 -s hostname=web01", "render one file"),
         ("tplx render boot.cfg -r templates -d host.json", "render a name from a root"),
         ("tplx render web01.boot.cfg boot.cfg -r templates", "the first name found"),
-        ("tplx render --tree site -o build -s hostname=web01", "a whole directory"),
+        ("tplx render site -o build -s hostname=web01", "a whole directory"),
         (
             "tplx render nginx.conf -r templates --env -u debug",
             "envsubst from the environment",
@@ -31,7 +33,7 @@ class Render(Command):
     ]
 
     names: _ty.List[str]
-    "Template names tried in order, the first found wins; one file path when no --root is given"
+    "Template or directory names, tried in order as files first; one file or directory path when no --root is given"
     ("names",)
 
     data: _ty.Optional[str] = None
@@ -47,41 +49,61 @@ class Render(Command):
     ("--env",)
 
     output: str = "-"
-    "Where the result goes: a file path, or - for standard output"
+    "A file path, or - for standard output; for a directory, the directory to render into"
     ("--output", "-o")
 
-    tree: bool = False
-    "Render every file under one directory into the directory --output names"
-    ("--tree",)
-
     strict: bool = False
-    "With --tree, fail on two files with one name or a link leading out"
+    "For a directory, fail on two files with one name or a link leading out; an error with a file"
     ("--strict",)
 
     def __call__(self) -> int:
-        if self.tree:
-            return self.render_tree()
-        if self.strict:
-            raise UsageError("--strict goes with --tree")
+        """A name that finds a file is rendered; only when none does, a directory."""
         lookup, names = self.resolve(self.names)
-        rendered = lookup.render(names, self.values())
-        self.write(rendered)
+        try:
+            lookup.find(names)
+        except TemplateNotFound:
+            if self.render_directory(lookup, names):
+                return 0
+            raise
+        if self.strict:
+            raise UsageError("--strict applies to a directory, not to a single file")
+        self.write(lookup.render(names, self.values()))
         return 0
 
-    def render_tree(self) -> int:
-        """Render everything before writing, so a failing template writes nothing."""
-        if len(self.names) != 1:
-            raise UsageError("--tree takes one directory")
+    def render_directory(self, lookup: Lookup, names: "_ty.List[str]") -> bool:
+        """Render the first name that is a directory into `--output`; False when
+        none is. With no `--root`, a single directory on disk is the root.
+
+        Everything is rendered before anything is written, so a failing
+        template writes nothing.
+        """
+        if not self.roots and len(names) == 1 and os.path.isdir(names[0]):
+            lookup = self.lookup_in([os.path.abspath(names[0])])
+            candidates = [(names[0], "")]
+        else:
+            candidates = [(name, name) for name in names if name]
+        values = self.values()
+        for shown, directory in candidates:
+            try:
+                entries = lookup.render_tree(directory, values, strict=self.strict)
+            except TemplateNotFound:
+                continue
+            self.check_destination(shown)
+            write_tree(list(entries), self.output)
+            return True
+        return False
+
+    def check_destination(self, directory: str) -> None:
+        """:raises UsageError: `--output` cannot take the files of `directory`."""
         if self.output == "-":
-            raise UsageError("--tree needs --output with a directory")
-        (directory,) = self.names
-        roots = list(self.roots)
-        if not roots and os.path.isdir(directory):
-            roots, directory = [os.path.abspath(directory)], ""
-        lookup = self.lookup_in(roots)
-        entries = lookup.render_tree(directory, self.values(), strict=self.strict)
-        write_tree(list(entries), self.output)
-        return 0
+            raise UsageError(
+                f"{directory} is a directory: rendering it needs -o DIRECTORY"
+            )
+        if os.path.exists(self.output) and not os.path.isdir(self.output):
+            raise UsageError(
+                f"-o {self.output} is a file: {directory} is a directory, "
+                "which renders into a directory"
+            )
 
     def values(self) -> "_ty.Dict[str, _ty.Any]":
         """The data: the environment with `--env`, then `--data`, then each `--set`."""

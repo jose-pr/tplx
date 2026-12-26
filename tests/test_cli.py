@@ -174,45 +174,98 @@ def test_text_is_the_default_format(project, capsys):
     assert first.startswith("JinjaTemplate\t.j2 ")
 
 
-def test_render_a_tree_from_a_directory_or_a_name(project, capsys):
+def test_render_a_directory_from_a_path_or_a_name(project, capsys):
     project.write("site/sub/a.j2", "{{ x }}")
     out = project.root.parent / "out"
-    assert (
-        main(["render", "--tree", "templates/site", "-o", str(out), "-s", "x=1"]) == 0
-    )
+    assert main(["render", "templates/site", "-o", str(out), "-s", "x=1"]) == 0
     assert (out / "sub" / "a").read_bytes() == b"1"
-    named = project.root.parent / "named"
-    assert main(["render", "--tree", "site", "-o", str(named), "-s", "x=2"]) == 0
-    assert (named / "sub" / "a").read_bytes() == b"2"
+    for names in (["site"], ["nope", "site"]):
+        assert main(["render", *names, "-r", "templates", "-o", "n", "-s", "x=2"]) == 0
+    assert (project.root.parent / "n" / "sub" / "a").read_bytes() == b"2"
+    assert main(["render", "site", "-o", "default", "-s", "x=3"]) == 0
+    assert (project.root.parent / "default" / "sub" / "a").read_bytes() == b"3"
     assert capsys.readouterr().out == ""
 
 
-def test_a_tree_with_a_failing_template_writes_nothing(project, capsys):
+def test_dot_is_the_roots_themselves(project):
+    assert (
+        main(
+            [
+                "render",
+                ".",
+                "-r",
+                "templates",
+                "-o",
+                "out",
+                "-s",
+                "target=json:{}",
+                "-u",
+                "lenient",
+            ]
+        )
+        == 0
+    )
+    assert (project.root.parent / "out" / "boot.cfg").is_file()
+
+
+@pytest.mark.parametrize(
+    "argv, rendered",
+    [
+        (["both"], "file"),
+        (["onlydir", "both"], "file"),
+        (["both", "-r", "templates", "-r", "later"], "file"),
+        (["x", "-r", "templates", "-r", "later"], "later root"),
+        (["cwd"], "template"),
+    ],
+)
+def test_a_name_that_finds_a_file_renders_it_beside_a_directory(
+    project, argv, rendered, capsys
+):
+    project.write("both.j2", "file")
+    project.write("both/in.j2", "no")
+    project.write("onlydir/in.j2", "no")
+    project.write("x/in.j2", "no")
+    project.write("x.j2", "later root", root=project.root.parent / "later")
+    project.write("cwd.j2", "template")
+    project.write("in.j2", "no", root=project.root.parent / "cwd")
+    assert main(["render", *argv]) == 0
+    assert capsys.readouterr().out == rendered
+
+
+@pytest.mark.parametrize("extra", [[], ["-o", "-"]])
+def test_a_directory_needs_an_output_directory(project, extra, capsys):
+    project.write("site/a.j2", "x")
+    assert main(["render", "templates/site", *extra]) == 2
+    captured = capsys.readouterr()
+    assert "needs -o DIRECTORY" in captured.err and captured.out == ""
+
+
+def test_a_directory_does_not_render_into_a_file(project, capsys):
+    project.write("site/a.j2", "x")
+    taken = project.root.parent / "taken"
+    taken.write_text("kept")
+    assert main(["render", "site", "-o", "taken"]) == 2
+    assert "is a file" in capsys.readouterr().err
+    assert taken.read_text() == "kept"
+
+
+def test_a_directory_with_a_failing_template_writes_nothing(project, capsys):
     project.write("site/a.j2", "fine")
     project.write("site/b.j2", "{{ missing }}")
     out = project.root.parent / "out"
-    assert main(["render", "--tree", "templates/site", "-o", str(out)]) == 1
+    assert main(["render", "templates/site", "-o", str(out)]) == 1
     assert "undefined" in capsys.readouterr().err
     assert not out.exists()
 
 
-def test_a_strict_tree_fails_on_a_collision(project, capsys):
+def test_a_strict_directory_fails_on_a_collision(project, capsys):
     project.write("site/a.j2", "one")
     project.write("site/a", "two")
-    out = str(project.root.parent / "out")
-    assert main(["render", "--tree", "site", "-o", out, "--strict"]) == 1
+    assert main(["render", "site", "-o", "out", "--strict"]) == 1
     assert "are both" in capsys.readouterr().err
-    assert main(["render", "--tree", "site", "-o", out]) == 0
+    assert main(["render", "site", "-o", "out"]) == 0
 
 
-@pytest.mark.parametrize(
-    "argv, message",
-    [
-        (["--tree", "a", "b", "-o", "out"], "one directory"),
-        (["--tree", "a"], "--output"),
-        (["boot.cfg", "--strict"], "--tree"),
-    ],
-)
-def test_tree_usage_errors(project, argv, message, capsys):
-    assert main(["render", *argv]) == 2
-    assert message in capsys.readouterr().err
+def test_strict_with_a_single_file_is_a_usage_error(project, capsys):
+    assert main(["render", "boot.cfg", "--strict"]) == 2
+    assert "directory" in capsys.readouterr().err
