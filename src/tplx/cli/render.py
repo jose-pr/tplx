@@ -1,4 +1,4 @@
-"""`tplx render`: render a template, by name or as a file."""
+"""`tplx render`: render a template, or with `--tree` a directory of them."""
 
 from __future__ import annotations
 
@@ -9,19 +9,21 @@ import typing as _ty
 
 from duho import UsageError
 
+from .._tree import write_tree
 from ._common import Command, merge, parse_assignments
 
 __all__ = ["Render"]
 
 
 class Render(Command):
-    """Render a template with the data given, to standard output or a file."""
+    """Render a template, or a directory of them, with the data given."""
 
     _parsername_ = "render"
     _examples_ = [
         ("tplx render templates/boot.cfg.j2 -s hostname=web01", "render one file"),
         ("tplx render boot.cfg -r templates -d host.json", "render a name from a root"),
         ("tplx render web01.boot.cfg boot.cfg -r templates", "the first name found"),
+        ("tplx render --tree site -o build -s hostname=web01", "a whole directory"),
         (
             "tplx render nginx.conf -r templates --env -u debug",
             "envsubst from the environment",
@@ -48,10 +50,37 @@ class Render(Command):
     "Where the result goes: a file path, or - for standard output"
     ("--output", "-o")
 
+    tree: bool = False
+    "Render every file under one directory into the directory --output names"
+    ("--tree",)
+
+    strict: bool = False
+    "With --tree, fail on two files with one name or a link leading out"
+    ("--strict",)
+
     def __call__(self) -> int:
+        if self.tree:
+            return self.render_tree()
+        if self.strict:
+            raise UsageError("--strict goes with --tree")
         lookup, names = self.resolve(self.names)
         rendered = lookup.render(names, self.values())
         self.write(rendered)
+        return 0
+
+    def render_tree(self) -> int:
+        """Render everything before writing, so a failing template writes nothing."""
+        if len(self.names) != 1:
+            raise UsageError("--tree takes one directory")
+        if self.output == "-":
+            raise UsageError("--tree needs --output with a directory")
+        (directory,) = self.names
+        roots = list(self.roots)
+        if not roots and os.path.isdir(directory):
+            roots, directory = [os.path.abspath(directory)], ""
+        lookup = self.lookup_in(roots)
+        entries = lookup.render_tree(directory, self.values(), strict=self.strict)
+        write_tree(list(entries), self.output)
         return 0
 
     def values(self) -> "_ty.Dict[str, _ty.Any]":

@@ -15,6 +15,7 @@ from typing import (
     Dict,
     Hashable,
     Iterable,
+    Iterator,
     List,
     Mapping,
     NamedTuple,
@@ -26,6 +27,7 @@ from typing import (
 
 from . import _registry
 from . import _template
+from . import _tree
 from ._registry import FALLBACK_PRIORITY, by_priority, template_extensions
 from ._encoder import DataEncoder, unwrap
 from ._template import UNDEFINED_MODES, Template, can_process_suffix
@@ -36,6 +38,7 @@ from .exceptions import (
     TemplateNotFound,
     TplxError,
 )
+from ._tree import TreeEntry
 
 #: Where templates are looked for when a `Loader` is given no root.
 DEFAULT_ROOT = "templates"
@@ -396,6 +399,25 @@ class Loader:
             name, data, **overrides
         )
 
+    def render_tree(
+        self,
+        directory: str,
+        data: "Optional[Mapping[str, Any]]" = None,
+        /,
+        *,
+        strict: bool = False,
+        candidates: "Optional[Candidates]" = None,
+        paths: "Sequence[Any]" = (),
+        **overrides: Any,
+    ) -> "Iterator[TreeEntry]":
+        """`self.lookup(candidates=..., paths=...).render_tree(...)`.
+
+        A data name that is `strict`, `candidates` or `paths` goes in `data`.
+        """
+        return self.lookup(candidates=candidates, paths=paths).render_tree(
+            directory, data, strict=strict, **overrides
+        )
+
     def eval(
         self,
         text: Any,
@@ -490,23 +512,27 @@ class Lookup:
                 path = listing.match(candidate, self.loader.engines)
                 if path is None:
                     continue
-                if self.loader.sandbox:
-                    # Refused before the file is read, by the suffix's engine.
-                    for cls in self.loader.engines:
-                        if can_process_suffix(cls, path):
-                            self._check_sandbox(cls, _origin(path))
-                            break
-                data = path.read_bytes()
-                mtime = path.stat().st_mtime
-
-                def uptodate(path=path, mtime=mtime) -> bool:
-                    try:
-                        return path.stat().st_mtime == mtime
-                    except OSError:
-                        return False
-
-                return Source(data, path.name, _origin(path), uptodate)
+                return self._read(path)
         return None
+
+    def _read(self, path: Any) -> Source:
+        """The file at `path`, read; refused first when the sandbox forbids it."""
+        if self.loader.sandbox:
+            # Refused before the file is read, by the suffix's engine.
+            for cls in self.loader.engines:
+                if can_process_suffix(cls, path):
+                    self._check_sandbox(cls, _origin(path))
+                    break
+        data = path.read_bytes()
+        mtime = path.stat().st_mtime
+
+        def uptodate(path=path, mtime=mtime) -> bool:
+            try:
+                return path.stat().st_mtime == mtime
+            except OSError:
+                return False
+
+        return Source(data, path.name, _origin(path), uptodate)
 
     def clear(self) -> None:
         """Forget the compiled templates and engine state; the next render resolves afresh.
@@ -567,7 +593,12 @@ class Lookup:
         cached = self._templates.get(_key(name))
         if cached is not None and cached.is_up_to_date:
             return cached
-        source = self.find(name)
+        template = self._build(name, self.find(name))
+        self._templates[_key(name)] = template
+        return template
+
+    def _build(self, name: "Names", source: Source) -> Template:
+        """`source` compiled by the engine that claims it."""
         cls, body = self._engine_for(name, source)
         try:
             template = cls(body, lookup=self, origin=source.origin)
@@ -578,7 +609,6 @@ class Lookup:
                 f"{cls.__name__} could not compile {source.origin}: {exc}"
             ) from exc
         template._uptodate = source.uptodate
-        self._templates[_key(name)] = template
         return template
 
     def resolve(self, name: "Names") -> "Tuple[Source, type]":
@@ -654,6 +684,82 @@ class Lookup:
                 f"render {name!r}",
             )
         return self._render_template(self.get(name), data, overrides)
+
+    def render_tree(
+        self,
+        directory: str,
+        data: "Optional[Mapping[str, Any]]" = None,
+        /,
+        *,
+        strict: bool = False,
+        **overrides: Any,
+    ) -> "Iterator[TreeEntry]":
+        """Every file under `directory`, rendered with the same data as `render`.
+
+        `directory` is a name in the search paths; `""` is the roots themselves.
+        The search paths holding it are overlaid: for one written name, the
+        earlier one wins. A file a template engine claims by suffix is written
+        under its stem, any other under its own name; `candidates` choose no
+        files here, though includes still use them. Two files of one directory
+        with one written name (compared without case) are settled as `find`
+        settles them, and a link leading outside the search paths is left out,
+        each with a warning, or a `TreeError` under `strict`.
+
+        The files are listed by this call, and each is read and rendered as the
+        iterator reaches it, in name order. A data name that is `strict` goes
+        in `data`.
+
+        :raises TemplateNotFound: no search path holds `directory`.
+        :raises TreeError: a file or directory name that is not safe to write.
+            Also everything `render` raises, from the iterator.
+        """
+        if not isinstance(directory, str):
+            raise TypeError(
+                f"a directory name is a str, not {type(directory).__name__}"
+            )
+        if _escapes(directory):
+            raise TemplateNotFound(
+                directory,
+                f"directory name escapes the search paths: {directory!r}",
+            )
+        files = _tree.find_files(
+            directory, self.search_paths(), self.loader.engines, strict
+        )
+        return self._render_files(files, data, overrides)
+
+    def _render_files(
+        self,
+        files: "Sequence[_tree.TreeFile]",
+        data: "Optional[Mapping[str, Any]]",
+        overrides: "Mapping[str, Any]",
+    ) -> "Iterator[TreeEntry]":
+        for file in files:
+            source = file.source
+            if _isolated(self.loader.limits):
+                from . import _isolate
+
+                request = ("file", self.candidates, self.paths, source)
+                content = _isolate.call(
+                    self.loader,
+                    request + (dict(data or {}), overrides),
+                    f"render {_origin(source)!r}",
+                )
+            else:
+                content = self._render_path(source, data, overrides)
+            yield TreeEntry(
+                file.path, content, _origin(source), _tree.is_executable(source)
+            )
+
+    def _render_path(
+        self,
+        path: Any,
+        data: "Optional[Mapping[str, Any]]",
+        overrides: "Mapping[str, Any]",
+    ) -> "Union[str, bytes]":
+        """Render the file at `path` itself, not whatever its name resolves to."""
+        source = self._read(path)
+        template = self._build(source.name, source)
+        return self._render_template(template, data, overrides)
 
     def _render_template(
         self,

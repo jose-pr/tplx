@@ -172,3 +172,47 @@ def test_text_is_the_default_format(project, capsys):
     assert main(["engines", "--format", "text"]) == 0
     first = capsys.readouterr().out.splitlines()[0]
     assert first.startswith("JinjaTemplate\t.j2 ")
+
+
+def test_render_a_tree_from_a_directory_or_a_name(project, capsys):
+    project.write("site/sub/a.j2", "{{ x }}")
+    out = project.root.parent / "out"
+    assert (
+        main(["render", "--tree", "templates/site", "-o", str(out), "-s", "x=1"]) == 0
+    )
+    assert (out / "sub" / "a").read_bytes() == b"1"
+    named = project.root.parent / "named"
+    assert main(["render", "--tree", "site", "-o", str(named), "-s", "x=2"]) == 0
+    assert (named / "sub" / "a").read_bytes() == b"2"
+    assert capsys.readouterr().out == ""
+
+
+def test_a_tree_with_a_failing_template_writes_nothing(project, capsys):
+    project.write("site/a.j2", "fine")
+    project.write("site/b.j2", "{{ missing }}")
+    out = project.root.parent / "out"
+    assert main(["render", "--tree", "templates/site", "-o", str(out)]) == 1
+    assert "undefined" in capsys.readouterr().err
+    assert not out.exists()
+
+
+def test_a_strict_tree_fails_on_a_collision(project, capsys):
+    project.write("site/a.j2", "one")
+    project.write("site/a", "two")
+    out = str(project.root.parent / "out")
+    assert main(["render", "--tree", "site", "-o", out, "--strict"]) == 1
+    assert "are both" in capsys.readouterr().err
+    assert main(["render", "--tree", "site", "-o", out]) == 0
+
+
+@pytest.mark.parametrize(
+    "argv, message",
+    [
+        (["--tree", "a", "b", "-o", "out"], "one directory"),
+        (["--tree", "a"], "--output"),
+        (["boot.cfg", "--strict"], "--tree"),
+    ],
+)
+def test_tree_usage_errors(project, argv, message, capsys):
+    assert main(["render", *argv]) == 2
+    assert message in capsys.readouterr().err

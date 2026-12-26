@@ -43,8 +43,12 @@ class Command(LoggingArgs, Cmd):
         if not roots and len(names) == 1 and os.path.isfile(names[0]):
             directory, name = os.path.split(os.path.abspath(names[0]))
             roots, names = [directory], [name]
+        return self.lookup_in(roots), names
+
+    def lookup_in(self, roots: "_ty.Sequence[str]") -> Lookup:
+        """The lookup over `roots` with this command's paths and undefined mode."""
         loader = Loader(roots, undefined=self.undefined)
-        return loader.lookup(paths=self.paths), names
+        return loader.lookup(paths=self.paths)
 
 
 def merge(base: "_ty.Dict[str, _ty.Any]", over: "_ty.Mapping[str, _ty.Any]") -> dict:

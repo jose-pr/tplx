@@ -13,6 +13,7 @@ __all__ = [
     "UndefinedError",
     "RenderTimeoutError",
     "SandboxError",
+    "TreeError",
 ]
 
 
@@ -70,6 +71,12 @@ class UndefinedError(RenderError, NameError):
 
 class RenderTimeoutError(RenderError, TimeoutError):
     """A program-backed engine did not finish within its timeout."""
+
+
+class TreeError(TplxError, ValueError):
+    """A template tree holds something that cannot be written: a name that
+    would not stay inside the destination, or, under `strict`, two files with
+    one name or a link leading outside the search paths."""
 
 
 class SandboxError(TplxError):

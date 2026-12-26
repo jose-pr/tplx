@@ -356,6 +356,10 @@ def _handle(request: Tuple[Any, ...], state: Dict[str, Any]) -> Any:
         _, candidates, paths, name, data, overrides = request
         lookup = loader.lookup(candidates=candidates, paths=paths)
         return lookup.render(name, data, **overrides)
+    if kind == "file":
+        _, candidates, paths, path, data, overrides = request
+        lookup = loader.lookup(candidates=candidates, paths=paths)
+        return lookup._render_path(path, data, overrides)
     if kind == "eval":
         _, candidates, paths, text, context, engine, overrides = request
         lookup = loader.lookup(candidates=candidates, paths=paths)

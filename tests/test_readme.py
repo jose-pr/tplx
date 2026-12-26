@@ -37,6 +37,10 @@ def project(tmp_path, monkeypatch):
         "host {{ hostname | default('any') }} {{ release | default('') }}\n"
     )
     (templates / "nginx.conf.template").write_text("server_name $HOSTNAME; $uri\n")
+    (templates / "site").mkdir()
+    (templates / "site" / "motd.j2").write_text("{{ hostname }}\n")
+    (tmp_path / "site").mkdir()
+    (tmp_path / "site" / "motd.j2").write_text("{{ hostname }}\n")
     (tmp_path / "host.json").write_text(json.dumps({"hostname": "web01"}))
     monkeypatch.chdir(tmp_path)
     return tmp_path

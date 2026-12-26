@@ -32,6 +32,7 @@ from ._registry import (
     unregister_engine,
 )
 from ._template import UNDEFINED_MODES, Template, can_process_suffix
+from ._tree import TreeEntry, write_tree
 from .engines import (
     CheetahTemplate,
     CopyTemplate,
@@ -56,6 +57,7 @@ from .exceptions import (
     SandboxError,
     TemplateNotFound,
     TplxError,
+    TreeError,
     UndefinedError,
 )
 
@@ -88,6 +90,9 @@ __all__ = [
     "EngineChoice",
     "DataEncoder",
     "DataView",
+    # a whole directory
+    "TreeEntry",
+    "write_tree",
     # the engine contract and registry
     "Template",
     "UNDEFINED_MODES",
@@ -125,4 +130,5 @@ __all__ = [
     "UndefinedError",
     "RenderTimeoutError",
     "SandboxError",
+    "TreeError",
 ]
