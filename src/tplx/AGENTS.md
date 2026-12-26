@@ -161,6 +161,71 @@ class Source(NamedTuple): data: bytes; name: str; origin: str; uptodate: Callabl
 A file as found: its bytes, the file name found, its path or URI as text, and
 a check that is true while it is unchanged.
 
+## Rendering a directory (`tplx`)
+
+```python
+Lookup.render_tree(directory, data=None, /, *, strict=False, **overrides) -> Iterator[TreeEntry]
+Loader.render_tree(directory, data=None, /, *, strict=False, candidates=None, paths=(), **overrides) -> Iterator[TreeEntry]
+write_tree(entries, destination) -> list
+class TreeEntry(NamedTuple): path: PurePosixPath; content: str | bytes; origin: str; executable: bool = False
+```
+
+```python
+from tplx import Loader, write_tree
+
+entries = Loader(["templates"]).render_tree("site", {"hostname": "web01"})
+written = write_tree(entries, "build")
+```
+
+- `directory` is a name in the search paths, refused like a template name
+  (`TemplateNotFound`, also when no search path holds it); `""` is the roots
+  themselves. The data is that of `render`; a data name that is `strict` (on
+  `Loader`, also `candidates` or `paths`) goes in `data`.
+- **Which files**: every file under the directory, subdirectories included,
+  hidden and backup files too. The search paths holding the directory are
+  overlaid: for one written name the earlier search path wins, silently.
+  `candidates` choose no files of a tree; includes inside them still use them.
+  A partial kept under the directory is written like any file: keep partials
+  outside it, in the same root.
+- **Written name**: the stem for a file a template engine claims by suffix
+  (`boot.cfg.j2` is `boot.cfg`), the file's own name for any other (`logo.png`,
+  `notes.bak`). File names are never rendered with the data.
+- **Two files of one written name** in one directory, compared without case:
+  the one `find` would choose is rendered (the exact name, then the highest
+  `PRIORITY`, then the lowest name) and the others are skipped with a warning
+  on the `tplx` logger. A directory and a file of one name: the directory is
+  kept. `strict=True` raises `TreeError` instead.
+- **Links**: a symbolic link or junction whose target is outside every search
+  path, or that leads back to a directory holding it, is left out with a
+  warning (`TreeError` under `strict`). One that stays inside is followed.
+  Includes are not affected. A path object that is not a local `pathlib` path
+  has every link left out.
+- **Unsafe names** raise `TreeError` whatever `strict` says, on every
+  platform: `.` or `..`, a `/` or `\`, a NUL, a drive (`C:x`), a trailing dot
+  or space, a Windows device name with or without a suffix (`nul`,
+  `con.txt`, `COM1`).
+- The call lists the files and settles names and links, so those errors come
+  before anything is rendered; each file is then read and rendered as the
+  iterator reaches it, in path order. A template that fails raises there what
+  `render` would. `content` is `str` from a text engine, `bytes` for a copied
+  file. A sandboxed loader treats each file as `render` does, limits per file.
+- `write_tree(entries, destination)`: `destination` is a local directory
+  (`str` or `os.PathLike`) or any object with `pathlib`'s `/`, `parent`,
+  `mkdir` and `write_bytes`. It creates the directories the files need (an
+  empty source directory is not created), writes text as UTF-8 with newlines
+  unchanged and bytes as they are, overwrites an existing file in place (its
+  mode kept), and returns the paths written. An entry's name is checked again:
+  an unsafe or absolute one, or one that a link in the destination would take
+  outside it, raises `TreeError` (on a non-local destination, any link below
+  it).
+- **On failure** each entry is rendered in full before its file is opened, so
+  a failing template leaves no part of its file; files written before it stay.
+  `write_tree(list(entries), destination)` renders everything first, so a
+  failing template writes nothing.
+- **Executable bit**: `TreeEntry.executable` is the source file's (never for a
+  local file on Windows); `write_tree` then adds execute permission wherever
+  the file is readable, when the destination path has `stat` and `chmod`.
+
 ## Evaluating and compiling string templates (`tplx`)
 
 ```python
@@ -568,6 +633,8 @@ All in `tplx.exceptions`, all re-exported from `tplx`.
 - `UndefinedError(RenderError, NameError)` — a missing name under `strict`.
 - `RenderTimeoutError(RenderError, TimeoutError)` — a program-backed engine
   ran past its timeout.
+- `TreeError(TplxError, ValueError)` — a tree holds a name that is not safe to
+  write or, under `strict`, two files of one name or a link leading out.
 - `SandboxError(TplxError)` — a sandboxed loader refused an engine, or a
   sandboxed engine refused an access.
 
@@ -579,6 +646,7 @@ exits naming the extra. `import tplx` never imports `tplx.cli`.
 ```text
 tplx [--version]
 tplx render NAME... [-r ROOT]... [-p PATH]... [-u MODE] [--env] [-d FILE|-] [-s KEY=VALUE]... [-o FILE|-]
+tplx render --tree DIRECTORY -o DEST [--strict] [-r ROOT]... [the other render options]
 tplx find NAME... [-r ROOT]... [-p PATH]... [--format text|json | --json]     (alias: which)
 tplx engines [--format text|json | --json]
 ```
@@ -594,6 +662,11 @@ tplx engines [--format text|json | --json]
   `-s/--set key=value` over it (repeat; `a.b=v` nests and merges into
   `--data`; a value `json:...` is JSON); `-o/--output` a file or `-`. Output
   is written as bytes, unchanged.
+- `render --tree`: `DIRECTORY` is `render_tree`'s, and `-o` names the
+  destination directory (required; keep it outside `DIRECTORY`). With no `-r`,
+  an existing directory is itself the root. Every file is rendered before the
+  first is written, so a failing template writes nothing. `--strict` is
+  `strict=True`. Nothing is printed on success.
 - `find` prints `<origin>\t<Engine>`, or `{"origin", "engine"}` with `--json` (`--format json`).
 - `engines` prints `<Engine>\t<suffixes>\t<priority>` per engine, highest
   priority first, or a JSON array with `--json` (`--format json`). JSON is

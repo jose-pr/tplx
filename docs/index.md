@@ -41,6 +41,31 @@ text = loader.render("boot.cfg", {"hostname": "web01"}, release="13")
 ...), and the suffix decides which engine renders it. Includes inside it search
 the same roots.
 
+## Whole directories
+
+```python
+from tplx import Loader, write_tree
+
+entries = Loader(["templates"]).render_tree("debian", {"hostname": "web01"})
+write_tree(entries, "build")
+```
+
+`render_tree` yields one `TreeEntry` per file under the directory (its name,
+the rendered text or the bytes to copy, and whether it is executable), and
+`write_tree` writes them to a local directory or any `pathlib`-like path.
+
+- A file an engine claims is written under its stem (`boot.cfg.j2` as
+  `boot.cfg`); any other keeps its name and bytes. Keep partials outside the
+  directory, or they are written too.
+- Search paths holding the directory are overlaid, the earlier one winning.
+- Two files of one name in a directory: the one `render` would choose is used,
+  the other skipped with a warning (`strict=True` raises `TreeError`).
+- A link leading out of the search paths is left out the same way, and a name
+  that could not stay inside the destination is refused.
+- Each file is rendered in full before it is written. A failing template
+  leaves the earlier files written; `write_tree(list(entries), ...)` writes
+  nothing instead.
+
 ## Each engine keeps its defaults
 
 tplx picks the engine; it does not change how that engine behaves. Write a

@@ -8,6 +8,12 @@
 
 ::: tplx.Source
 
+## Whole directories
+
+::: tplx.TreeEntry
+
+::: tplx.write_tree
+
 ## Presenting data
 
 ::: tplx.DataEncoder

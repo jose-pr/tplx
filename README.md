@@ -13,6 +13,8 @@ Documentation: <https://jose-pr.github.io/tplx/>.
 
 ## Features
 
+- **A whole directory at once** — every template under it rendered and every
+  other file copied, into a local or `pathlib`-like destination.
 - **One call for every engine** — Jinja, mako, Liquid, Handlebars, Mustache,
   Go's `text/template`, Cheetah, ERB, EPP, envsubst (as GNU, a8m or drone) and a `%{NAME}` shell-style
   engine, each rendering the same data.
@@ -77,6 +79,14 @@ loader = Loader(["templates"])
 text = loader.render("boot.cfg", {"hostname": "web01"}, release="13")
 ```
 
+A whole directory renders with the same data, each file under its stem:
+
+```python
+from tplx import write_tree
+
+write_tree(loader.render_tree("debian", hostname="web01"), "build")
+```
+
 A caller with its own search order binds it once; includes follow it:
 
 ```python
@@ -126,6 +136,7 @@ tplx render web01.boot.cfg boot.cfg -r templates         # the first name found
 tplx find boot.cfg -r templates                          # which file, which engine
 tplx engines                                             # what is registered
 tplx render nginx.conf -r templates --env -u debug       # envsubst from the environment
+tplx render --tree site -o build -s hostname=web01       # a whole directory
 ```
 
 `-s a.b=v` nests and merges into `--data`; `-s n=json:3` passes JSON. Exit

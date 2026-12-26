@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `Lookup.render_tree` and `Loader.render_tree` render every file under a
+  directory of the search paths: a template under its stem, any other file
+  copied under its own name. `write_tree` writes the entries (`TreeEntry`) to
+  a local directory or any `pathlib`-like path, keeping the executable bit.
+- `tplx render --tree DIRECTORY -o DEST`, with `--strict`.
+- `TreeError`: a name that would not stay inside the destination, or, under
+  `strict`, two files of one name or a link leading out of the search paths.
+
 ## [0.2.1] - 2026-10-21
 
 ### Changed
