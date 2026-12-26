@@ -10,13 +10,13 @@ tplx render web01.boot.cfg boot.cfg -r templates         # the first name found
 tplx find boot.cfg -r templates                          # which file, which engine
 tplx engines                                             # what is registered
 tplx render nginx.conf -r templates --env -u debug       # envsubst from the environment
-tplx render --tree site -o build -s hostname=web01       # a whole directory
+tplx render site -o build -s hostname=web01       # a whole directory
 ```
 
 ```text
 tplx [--version]
 tplx render NAME... [-r ROOT]... [-p PATH]... [-u MODE] [--env] [-d FILE|-] [-s KEY=VALUE]... [-o FILE|-]
-tplx render --tree DIRECTORY -o DEST [--strict] [-r ROOT]... [the other render options]
+tplx render DIRECTORY -o DEST [--strict] [-r ROOT]... [the other render options]
 tplx find NAME... [-r ROOT]... [-p PATH]... [--format text|json | --json]     (alias: which)
 tplx engines [--format text|json | --json]
 ```
@@ -32,13 +32,16 @@ tplx engines [--format text|json | --json]
   `-s/--set key=value` over it (repeat; `a.b=v` nests and merges into
   `--data`; a value `json:...` is JSON); `-o/--output` a file or `-`. Output
   is written as bytes, unchanged.
-- `render --tree` renders every file under `DIRECTORY` into the directory
-  `-o` names (required; keep it outside `DIRECTORY`): `boot.cfg.j2` becomes
-  `boot.cfg`, a file no engine claims is copied under its own name. With no
-  `-r`, an existing directory is itself the root; with `-r`, `DIRECTORY` is a
-  name in the roots. Every file is rendered before the first is written, so a
-  failing template writes nothing. Two files of one name, or a link leading
-  out of the roots, are skipped with a warning; `--strict` makes that fail.
+- `render` of **a directory** renders every file under it into the directory
+  `-o` names (keep it outside the source): `boot.cfg.j2` becomes `boot.cfg`, a
+  file no engine claims is copied under its own name. With no `-r`, a single
+  directory on disk is itself the root; otherwise the names are directory names
+  in the roots, the first one found, and `.` is the roots themselves. A file
+  comes first: a directory is rendered only when no name finds a file,
+  whichever root holds which. It needs `-o DIRECTORY`, and every file is
+  rendered before the first is written, so a failing template writes nothing.
+  Two files of one name, or a link leading out of the roots, are skipped with
+  a warning; `--strict` makes that fail, and is an error with a single file.
   See [whole directories](index.md#whole-directories).
 - `find` prints `<origin>\t<Engine>`, or `{"origin", "engine"}` with `--json` (`--format json`).
 - `engines` prints `<Engine>\t<suffixes>\t<priority>` per engine, highest

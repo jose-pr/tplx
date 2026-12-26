@@ -13,7 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   directory of the search paths: a template under its stem, any other file
   copied under its own name. `write_tree` writes the entries (`TreeEntry`) to
   a local directory or any `pathlib`-like path, keeping the executable bit.
-- `tplx render --tree DIRECTORY -o DEST`, with `--strict`.
+- `tplx render DIRECTORY -o DEST` renders a whole directory, with `--strict`.
+  A name that finds a file still renders that file.
 - `TreeError`: a name that would not stay inside the destination, or, under
   `strict`, two files of one name or a link leading out of the search paths.
 

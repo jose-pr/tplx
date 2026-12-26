@@ -646,7 +646,7 @@ exits naming the extra. `import tplx` never imports `tplx.cli`.
 ```text
 tplx [--version]
 tplx render NAME... [-r ROOT]... [-p PATH]... [-u MODE] [--env] [-d FILE|-] [-s KEY=VALUE]... [-o FILE|-]
-tplx render --tree DIRECTORY -o DEST [--strict] [-r ROOT]... [the other render options]
+tplx render DIRECTORY -o DEST [--strict] [-r ROOT]... [the other render options]
 tplx find NAME... [-r ROOT]... [-p PATH]... [--format text|json | --json]     (alias: which)
 tplx engines [--format text|json | --json]
 ```
@@ -662,11 +662,15 @@ tplx engines [--format text|json | --json]
   `-s/--set key=value` over it (repeat; `a.b=v` nests and merges into
   `--data`; a value `json:...` is JSON); `-o/--output` a file or `-`. Output
   is written as bytes, unchanged.
-- `render --tree`: `DIRECTORY` is `render_tree`'s, and `-o` names the
-  destination directory (required; keep it outside `DIRECTORY`). With no `-r`,
-  an existing directory is itself the root. Every file is rendered before the
-  first is written, so a failing template writes nothing. `--strict` is
-  `strict=True`. Nothing is printed on success.
+- **A directory** renders as `render_tree` does, into the directory `-o` names
+  (keep it outside the source). With no `-r`, a single directory on disk is
+  itself the root; otherwise the names are directory names in the roots, the
+  first one found, and `.` is the roots themselves. A file comes first: a
+  directory is rendered only when no name finds a file, whichever root holds
+  which. Without `-o` (or with `-o -`), or with `-o` naming a file: a usage
+  error, nothing written. Every file is rendered before the first is written,
+  so a failing template writes nothing. `--strict` is `strict=True`, and a
+  usage error with a single file. Nothing is printed on success.
 - `find` prints `<origin>\t<Engine>`, or `{"origin", "engine"}` with `--json` (`--format json`).
 - `engines` prints `<Engine>\t<suffixes>\t<priority>` per engine, highest
   priority first, or a JSON array with `--json` (`--format json`). JSON is

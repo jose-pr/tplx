@@ -136,7 +136,7 @@ tplx render web01.boot.cfg boot.cfg -r templates         # the first name found
 tplx find boot.cfg -r templates                          # which file, which engine
 tplx engines                                             # what is registered
 tplx render nginx.conf -r templates --env -u debug       # envsubst from the environment
-tplx render --tree site -o build -s hostname=web01       # a whole directory
+tplx render site -o build -s hostname=web01       # a whole directory
 ```
 
 `-s a.b=v` nests and merges into `--data`; `-s n=json:3` passes JSON. Exit
